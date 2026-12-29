@@ -4,7 +4,7 @@ let savedLibraryScrollTop = 0;
 
 <script setup lang="ts">
 import { IonContent, IonPage, onIonViewDidEnter, onIonViewWillLeave } from '@ionic/vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import BottomDock from '@/components/BottomDock.vue';
 import PlaylistPickerModal from '@/components/PlaylistPickerModal.vue';
@@ -23,6 +23,7 @@ const {
   excludedEvaluatedTracks,
   settings,
   searchQuery,
+  libraryResetCounter,
   isScanning,
   lastScanSource,
   toggleTheme,
@@ -111,6 +112,17 @@ onIonViewDidEnter(() => {
 onBeforeUnmount(() => {
   isViewActive = false;
   clearLongPress();
+});
+
+watch(libraryResetCounter, () => {
+  activeFilter.value = 'tracks';
+  activePlaylistId.value = null;
+  searchQuery.value = '';
+  savedLibraryScrollTop = 0;
+  const el = contentRef.value?.$el;
+  if (el && typeof el.scrollToTop === 'function') {
+    void el.scrollToTop(180);
+  }
 });
 
 const displayedTracks = computed(() => {
@@ -371,10 +383,19 @@ function formatDuration(sec: number) {
         <div v-if="showSearch" class="search-wrap">
           <input
             v-model="searchQuery"
-            type="search"
-            class="search-input"
+            type="text"
+            class="search-input is-clearable"
             placeholder="Buscar pista, álbum, artista..."
           />
+          <button
+            v-if="searchQuery.length > 0"
+            type="button"
+            class="search-clear"
+            aria-label="Limpiar búsqueda"
+            @click="searchQuery = ''"
+          >
+            ×
+          </button>
         </div>
 
         <div class="chips-row" role="tablist">
@@ -821,6 +842,7 @@ function formatDuration(sec: number) {
 }
 
 .search-wrap {
+  position: relative;
   margin-bottom: 10px;
 }
 
@@ -833,6 +855,30 @@ function formatDuration(sec: number) {
   background: var(--lace-surface);
   color: var(--lace-ink);
   font-family: var(--lace-font-ui);
+}
+
+.search-input.is-clearable {
+  padding-right: 40px;
+}
+
+.search-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lace-radius-chip);
+  background: transparent;
+  color: var(--lace-ink-muted);
+  font-family: var(--lace-font-mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
 }
 
 .chips-row {

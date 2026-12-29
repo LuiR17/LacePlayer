@@ -13,11 +13,14 @@ const emit = defineEmits<{
 }>();
 
 const { allTracks, visibleTracks } = useLibraryStore();
-const { state, manualQueueIds, currentTrack, playTrack, reorderUpcomingQueue } = usePlayerStore();
+const { state, manualQueueIds, playHistory, currentTrack, playTrack, reorderUpcomingQueue } =
+  usePlayerStore();
 
 const draggingTrackId = ref<string | null>(null);
-const dragOverTrackId = ref<string | null>(null);
+const dragOffsetY = ref(0);
+const listRef = ref<HTMLElement | null>(null);
 let activePointerId: number | null = null;
+let dragStartY = 0;
 
 const activeTrack = computed(() => currentTrack.value ?? visibleTracks.value[0] ?? null);
 
@@ -26,13 +29,15 @@ const effectiveQueueIds = computed(() => {
   return visibleTracks.value.map((t) => t.id);
 });
 
-const previousTrack = computed(() => {
-  const ids = effectiveQueueIds.value;
-  const currentId = activeTrack.value?.id ?? state.value.currentTrackId;
-  const currentPos = currentId ? ids.indexOf(currentId) : -1;
-  if (currentPos <= 0) return null;
-  const prevId = ids[currentPos - 1];
-  return allTracks.value.find((t) => t.id === prevId) ?? null;
+const historyTracks = computed(() => {
+  if (!playHistory.value.length) return [];
+  const byId = new Map(allTracks.value.map((t) => [t.id, t]));
+  return playHistory.value
+    .map((id, idx) => {
+      const track = byId.get(id);
+      return track ? { track, key: `${id}-hist-${idx}` } : null;
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
 });
 
 const upcomingEntries = computed(() => {
@@ -67,29 +72,63 @@ function selectQueueTrack(trackId: string) {
 
 function handleDragStart(trackId: string, event: PointerEvent) {
   event.stopPropagation();
+  event.preventDefault();
   draggingTrackId.value = trackId;
-  dragOverTrackId.value = trackId;
+  dragStartY = event.clientY;
+  dragOffsetY.value = 0;
   activePointerId = event.pointerId;
   const target = event.currentTarget as HTMLElement | null;
   target?.setPointerCapture?.(event.pointerId);
 }
 
 function handleDragMove(event: PointerEvent) {
-  if (!draggingTrackId.value || activePointerId !== event.pointerId) return;
+  const draggedId = draggingTrackId.value;
+  if (!draggedId || activePointerId !== event.pointerId) return;
   event.preventDefault();
 
-  const el = document.elementFromPoint(event.clientX, event.clientY);
-  const row = el?.closest('[data-track-id]') as HTMLElement | null;
-  const overId = row?.dataset.trackId ?? null;
-  if (overId && overId !== dragOverTrackId.value) {
-    dragOverTrackId.value = overId;
+  dragOffsetY.value = event.clientY - dragStartY;
+
+  const listEl = listRef.value;
+  if (!listEl) return;
+  const rows = Array.from(listEl.querySelectorAll('li[data-track-id]')) as HTMLElement[];
+  const draggedIdx = rows.findIndex((el) => el.dataset.trackId === draggedId);
+  if (draggedIdx < 0) return;
+
+  const draggedEl = rows[draggedIdx];
+  const draggedRect = draggedEl.getBoundingClientRect();
+  const draggedCenterY = draggedRect.top + draggedRect.height / 2;
+
+  // Intercambiar en vivo al cruzar el centro de una fila vecina
+  if (draggedIdx > 0) {
+    const prevEl = rows[draggedIdx - 1];
+    const prevRect = prevEl.getBoundingClientRect();
+    const prevCenterY = prevRect.top + prevRect.height / 2;
+    const prevId = prevEl.dataset.trackId;
+    if (prevId && draggedCenterY < prevCenterY) {
+      const shift = prevEl.offsetTop - draggedEl.offsetTop;
+      dragStartY += shift;
+      dragOffsetY.value = event.clientY - dragStartY;
+      reorderUpcomingQueue(draggedId, prevId);
+      return;
+    }
+  }
+
+  if (draggedIdx < rows.length - 1) {
+    const nextEl = rows[draggedIdx + 1];
+    const nextRect = nextEl.getBoundingClientRect();
+    const nextCenterY = nextRect.top + nextRect.height / 2;
+    const nextId = nextEl.dataset.trackId;
+    if (nextId && draggedCenterY > nextCenterY) {
+      const shift = nextEl.offsetTop - draggedEl.offsetTop;
+      dragStartY += shift;
+      dragOffsetY.value = event.clientY - dragStartY;
+      reorderUpcomingQueue(draggedId, nextId);
+    }
   }
 }
 
 function handleDragEnd(event: PointerEvent) {
   if (!draggingTrackId.value || activePointerId !== event.pointerId) return;
-  const fromId = draggingTrackId.value;
-  const toId = dragOverTrackId.value;
 
   const target = event.currentTarget as HTMLElement | null;
   try {
@@ -99,12 +138,15 @@ function handleDragEnd(event: PointerEvent) {
   }
 
   draggingTrackId.value = null;
-  dragOverTrackId.value = null;
+  dragOffsetY.value = 0;
   activePointerId = null;
+}
 
-  if (fromId && toId && fromId !== toId) {
-    reorderUpcomingQueue(fromId, toId);
-  }
+function getDragStyle(trackId: string) {
+  if (draggingTrackId.value !== trackId) return undefined;
+  return {
+    transform: `translateY(${dragOffsetY.value}px) scale(1.02)`,
+  };
 }
 
 function formatTime(sec: number) {
@@ -120,12 +162,12 @@ function formatTime(sec: number) {
       <div class="queue-modal" role="dialog" aria-modal="true" @click.stop>
         <header class="queue-modal__head">
           <div>
-            <h3>A CONTINUACIÓN</h3>
+            <h3>COLA DE REPRODUCCIÓN</h3>
             <small class="queue-sub">
               {{
                 state.shuffle
-                  ? `Modo azar · ${upcomingEntries.length} siguientes (mantén ≡ para ordenar)`
-                  : `${upcomingEntries.length} canciones siguientes (mantén ≡ para ordenar)`
+                  ? `Modo azar · ${upcomingEntries.length} siguientes · arrastra ≡`
+                  : `${upcomingEntries.length} siguientes · arrastra ≡ para ordenar`
               }}
             </small>
           </div>
@@ -134,89 +176,107 @@ function formatTime(sec: number) {
           </button>
         </header>
 
-        <div
-          v-if="previousTrack"
-          class="queue-prev"
-          @click="selectQueueTrack(previousTrack.id)"
-        >
-          <span class="q-badge">ANT</span>
-          <div class="q-art">
-            <img
-              v-if="previousTrack.coverUrl"
-              :src="previousTrack.coverUrl"
-              alt=""
-              class="q-art__img"
-            />
-            <span v-else>{{ previousTrack.title.slice(0, 2).toUpperCase() }}</span>
-          </div>
-          <div class="q-meta">
-            <span class="q-title">{{ previousTrack.title }}</span>
-            <small class="q-artist">{{ previousTrack.artist }}</small>
-          </div>
-          <span class="q-time">{{ formatTime(previousTrack.duration) }}</span>
-        </div>
-
-        <div v-if="activeTrack" class="queue-now">
-          <span class="q-badge is-now">▶</span>
-          <div class="q-art">
-            <img v-if="activeTrack.coverUrl" :src="activeTrack.coverUrl" alt="" class="q-art__img" />
-            <span v-else>{{ activeTrack.title.slice(0, 2).toUpperCase() }}</span>
-          </div>
-          <div class="q-meta">
-            <span class="q-title">{{ activeTrack.title }}</span>
-            <small class="q-artist">{{ activeTrack.artist }}</small>
-          </div>
-          <span class="q-time">{{ formatTime(activeTrack.duration) }}</span>
-        </div>
-
-        <ul v-if="upcomingEntries.length" class="queue-list">
-          <li
-            v-for="entry in upcomingEntries"
-            :key="entry.track.id"
-            :data-track-id="entry.track.id"
-            :class="{
-              'is-manual': entry.isManual,
-              'is-dragging': draggingTrackId === entry.track.id,
-              'is-drag-over':
-                dragOverTrackId === entry.track.id && draggingTrackId !== entry.track.id,
-            }"
-            @click="selectQueueTrack(entry.track.id)"
-          >
-            <button
-              type="button"
-              class="q-handle"
-              aria-label="Arrastrar para reordenar"
-              @click.stop
-              @pointerdown="handleDragStart(entry.track.id, $event)"
-              @pointermove="handleDragMove"
-              @pointerup="handleDragEnd"
-              @pointercancel="handleDragEnd"
-            >
-              ≡
-            </button>
-            <span class="q-badge" :class="{ 'is-manual': entry.isManual }">
-              {{ entry.isManual ? 'COLA' : `+${entry.order}` }}
-            </span>
-            <div class="q-art">
-              <img
-                v-if="entry.track.coverUrl"
-                :src="entry.track.coverUrl"
-                alt=""
-                class="q-art__img"
-              />
-              <span v-else>{{ entry.track.title.slice(0, 2).toUpperCase() }}</span>
+        <div class="queue-scroll">
+          <div v-if="historyTracks.length" class="queue-section">
+            <p class="queue-section__label">ANTERIORES ({{ historyTracks.length }})</p>
+            <div class="queue-prev-list">
+              <div
+                v-for="item in historyTracks"
+                :key="item.key"
+                class="queue-prev"
+                @click="selectQueueTrack(item.track.id)"
+              >
+                <span class="q-badge">ANT</span>
+                <div class="q-art">
+                  <img
+                    v-if="item.track.coverUrl"
+                    :src="item.track.coverUrl"
+                    alt=""
+                    class="q-art__img"
+                  />
+                  <span v-else>{{ item.track.title.slice(0, 2).toUpperCase() }}</span>
+                </div>
+                <div class="q-meta">
+                  <span class="q-title">{{ item.track.title }}</span>
+                  <small class="q-artist">{{ item.track.artist }}</small>
+                </div>
+                <span class="q-time">{{ formatTime(item.track.duration) }}</span>
+              </div>
             </div>
-            <div class="q-meta">
-              <span class="q-title">{{ entry.track.title }}</span>
-              <small class="q-artist">{{ entry.track.artist }}</small>
-            </div>
-            <span class="q-time">{{ formatTime(entry.track.duration) }}</span>
-          </li>
-        </ul>
+          </div>
 
-        <p v-else class="queue-empty">
-          No hay más canciones después de la actual.
-        </p>
+          <div v-if="activeTrack" class="queue-section">
+            <p class="queue-section__label">REPRODUCIENDO AHORA</p>
+            <div class="queue-now">
+              <span class="q-badge is-now">▶</span>
+              <div class="q-art">
+                <img
+                  v-if="activeTrack.coverUrl"
+                  :src="activeTrack.coverUrl"
+                  alt=""
+                  class="q-art__img"
+                />
+                <span v-else>{{ activeTrack.title.slice(0, 2).toUpperCase() }}</span>
+              </div>
+              <div class="q-meta">
+                <span class="q-title">{{ activeTrack.title }}</span>
+                <small class="q-artist">{{ activeTrack.artist }}</small>
+              </div>
+              <span class="q-time">{{ formatTime(activeTrack.duration) }}</span>
+            </div>
+          </div>
+
+          <div class="queue-section">
+            <p class="queue-section__label">SIGUIENTES ({{ upcomingEntries.length }})</p>
+            <ul v-if="upcomingEntries.length" ref="listRef" class="queue-list">
+              <li
+                v-for="entry in upcomingEntries"
+                :key="entry.track.id"
+                :data-track-id="entry.track.id"
+                :class="{
+                  'is-manual': entry.isManual,
+                  'is-dragging': draggingTrackId === entry.track.id,
+                }"
+                :style="getDragStyle(entry.track.id)"
+                @click="selectQueueTrack(entry.track.id)"
+              >
+                <button
+                  type="button"
+                  class="q-handle"
+                  aria-label="Arrastrar para reordenar"
+                  @click.stop
+                  @pointerdown="handleDragStart(entry.track.id, $event)"
+                  @pointermove="handleDragMove"
+                  @pointerup="handleDragEnd"
+                  @pointercancel="handleDragEnd"
+                >
+                  ≡
+                </button>
+                <span class="q-badge" :class="{ 'is-manual': entry.isManual }">
+                  {{ entry.isManual ? 'COLA' : `+${entry.order}` }}
+                </span>
+                <div class="q-art">
+                  <img
+                    v-if="entry.track.coverUrl"
+                    :src="entry.track.coverUrl"
+                    alt=""
+                    class="q-art__img"
+                  />
+                  <span v-else>{{ entry.track.title.slice(0, 2).toUpperCase() }}</span>
+                </div>
+                <div class="q-meta">
+                  <span class="q-title">{{ entry.track.title }}</span>
+                  <small class="q-artist">{{ entry.track.artist }}</small>
+                </div>
+                <span class="q-time">{{ formatTime(entry.track.duration) }}</span>
+              </li>
+            </ul>
+
+            <p v-else class="queue-empty">
+              No hay más canciones después de la actual.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   </Teleport>
@@ -238,7 +298,7 @@ function formatTime(sec: number) {
 .queue-modal {
   width: 100%;
   max-width: 440px;
-  max-height: 76vh;
+  max-height: 78vh;
   min-width: 0;
   margin: 0 auto;
   box-sizing: border-box;
@@ -290,21 +350,48 @@ function formatTime(sec: number) {
   cursor: pointer;
 }
 
+.queue-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.queue-section {
+  display: grid;
+  gap: 6px;
+}
+
+.queue-section__label {
+  margin: 0;
+  font-family: var(--lace-font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  color: var(--lace-ink-muted);
+}
+
+.queue-prev-list {
+  display: grid;
+  gap: 6px;
+}
+
 .queue-prev {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
   min-width: 0;
-  min-height: 56px;
+  min-height: 54px;
   box-sizing: border-box;
   padding: 8px 11px;
   border: 1px solid var(--lace-border-soft);
   border-radius: var(--lace-radius-card);
   background: var(--lace-surface-alt);
-  opacity: 0.68;
+  opacity: 0.72;
   cursor: pointer;
-  flex-shrink: 0;
 }
 
 .queue-now {
@@ -319,7 +406,6 @@ function formatTime(sec: number) {
   border: 1.5px solid var(--lace-accent);
   border-radius: var(--lace-radius-card);
   background: linear-gradient(90deg, var(--lace-accent-soft) 0%, var(--lace-surface-alt) 100%);
-  flex-shrink: 0;
 }
 
 .queue-list {
@@ -329,14 +415,13 @@ function formatTime(sec: number) {
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
-  overflow-y: auto;
-  overflow-x: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
 .queue-list li {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -353,7 +438,7 @@ function formatTime(sec: number) {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  transition: transform 0.12s ease, border-color 0.12s ease;
+  will-change: transform;
 }
 
 .queue-list li.is-manual {
@@ -362,24 +447,20 @@ function formatTime(sec: number) {
 }
 
 .queue-list li.is-dragging {
-  opacity: 0.65;
-  transform: scale(0.98);
+  z-index: 20;
   border-color: var(--lace-accent);
-}
-
-.queue-list li.is-drag-over {
-  border-color: var(--lace-accent);
-  box-shadow: inset 0 2px 0 var(--lace-accent);
+  background: var(--lace-surface);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--lace-accent);
 }
 
 .q-handle {
-  width: 34px;
-  height: 44px;
+  width: 38px;
+  height: 46px;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--lace-ink-muted);
-  font-size: 1.25rem;
+  font-size: 1.3rem;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -466,7 +547,7 @@ function formatTime(sec: number) {
 }
 
 .queue-empty {
-  margin: 18px 0;
+  margin: 12px 0;
   text-align: center;
   font-size: 0.82rem;
   color: var(--lace-ink-muted);

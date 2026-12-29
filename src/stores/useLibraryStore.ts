@@ -24,6 +24,7 @@ export interface EvaluatedTrack {
 const rawTracks = ref<Track[]>([...MOCK_TRACKS]);
 const settings = ref<AppSettings>(storageService.loadSettings());
 const searchQuery = ref('');
+const libraryResetCounter = ref(0);
 const isScanning = ref(false);
 const lastScanSource = ref<'android' | 'demo'>('demo');
 const lastScanMessage = ref('');
@@ -99,6 +100,8 @@ export interface LibraryStore {
   allTracks: ComputedRef<Track[]>;
   settings: Ref<AppSettings>;
   searchQuery: Ref<string>;
+  libraryResetCounter: Ref<number>;
+  resetLibraryView: () => void;
   isScanning: Ref<boolean>;
   lastScanSource: Ref<'android' | 'demo'>;
   lastScanMessage: Ref<string>;
@@ -453,6 +456,11 @@ export function useLibraryStore(): LibraryStore {
     settings.value.theme = settings.value.theme === 'dark' ? 'light' : 'dark';
   }
 
+  function resetLibraryView() {
+    searchQuery.value = '';
+    libraryResetCounter.value += 1;
+  }
+
   function setMinDurationSeconds(seconds: number) {
     settings.value.minDurationSeconds = Math.max(0, Math.floor(seconds));
   }
@@ -461,6 +469,8 @@ export function useLibraryStore(): LibraryStore {
     allTracks,
     settings,
     searchQuery,
+    libraryResetCounter,
+    resetLibraryView,
     isScanning,
     lastScanSource,
     lastScanMessage,

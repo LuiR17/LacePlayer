@@ -19,8 +19,19 @@ const state = ref<PlayerState>({
 
 const baseQueue = ref<string[]>([]);
 const manualQueueIds = ref<string[]>([]);
+const playHistory = ref<string[]>([]);
 const playbackError = ref('');
 let initialized = false;
+const MAX_PLAY_HISTORY = 50;
+
+function recordHistory(trackId: string | null) {
+  if (!trackId) return;
+  const last = playHistory.value[playHistory.value.length - 1];
+  if (last === trackId) return;
+  const next = [...playHistory.value, trackId];
+  playHistory.value =
+    next.length > MAX_PLAY_HISTORY ? next.slice(next.length - MAX_PLAY_HISTORY) : next;
+}
 
 function shuffleArray<T>(items: T[]): T[] {
   const copy = [...items];
@@ -36,9 +47,10 @@ function shuffleArray<T>(items: T[]): T[] {
 export interface PlayerStore {
   state: Ref<PlayerState>;
   manualQueueIds: Ref<string[]>;
+  playHistory: Ref<string[]>;
   currentTrack: ComputedRef<Track | null>;
   playbackError: Ref<string>;
-  playTrack: (trackId: string, queueIds?: string[]) => void;
+  playTrack: (trackId: string, queueIds?: string[], options?: { skipHistory?: boolean }) => void;
   addToQueueNext: (trackId: string) => void;
   removeTrackFromQueue: (trackId: string) => void;
   reorderUpcomingQueue: (fromTrackId: string, toTrackId: string) => void;
@@ -92,10 +104,19 @@ export function usePlayerStore(): PlayerStore {
     return [currentId, ...shuffleArray(rest)];
   }
 
-  function playTrack(trackId: string, queueIds?: string[]) {
+  function playTrack(
+    trackId: string,
+    queueIds?: string[],
+    options?: { skipHistory?: boolean },
+  ) {
     playbackError.value = '';
     const targetTrack = allTracks.value.find((t) => t.id === trackId);
     if (!targetTrack) return;
+
+    const prevId = state.value.currentTrackId;
+    if (!options?.skipHistory && prevId && prevId !== trackId) {
+      recordHistory(prevId);
+    }
 
     let effectiveQueue: string[];
     if (queueIds?.length) {
@@ -103,7 +124,6 @@ export function usePlayerStore(): PlayerStore {
       manualQueueIds.value = [];
       effectiveQueue = buildQueueOrder(baseQueue.value, trackId, state.value.shuffle);
     } else if (state.value.queue.length && state.value.queue.includes(trackId)) {
-      // Mantiene intactas la canción anterior y toda la cola actual
       effectiveQueue = [...state.value.queue];
       manualQueueIds.value = manualQueueIds.value.filter((id) => id !== trackId);
     } else {
@@ -170,6 +190,7 @@ export function usePlayerStore(): PlayerStore {
   function removeTrackFromQueue(trackId: string) {
     manualQueueIds.value = manualQueueIds.value.filter((id) => id !== trackId);
     baseQueue.value = baseQueue.value.filter((id) => id !== trackId);
+    playHistory.value = playHistory.value.filter((id) => id !== trackId);
 
     const wasCurrent = state.value.currentTrackId === trackId;
     const prevIdx = state.value.queue.indexOf(trackId);
@@ -265,6 +286,18 @@ export function usePlayerStore(): PlayerStore {
       seekTo(0);
       return;
     }
+
+    // Priorizar el historial real de canciones escuchadas
+    if (playHistory.value.length) {
+      const nextHistory = [...playHistory.value];
+      const prevId = nextHistory.pop() as string;
+      playHistory.value = nextHistory;
+      if (allTracks.value.some((t) => t.id === prevId)) {
+        playTrack(prevId, undefined, { skipHistory: true });
+        return;
+      }
+    }
+
     const queue = state.value.queue.length
       ? state.value.queue
       : visibleTracks.value.map((t) => t.id);
@@ -272,7 +305,7 @@ export function usePlayerStore(): PlayerStore {
 
     const currentIndex = queue.findIndex((id) => id === state.value.currentTrackId);
     const prevIndex = currentIndex <= 0 ? queue.length - 1 : currentIndex - 1;
-    playTrack(queue[prevIndex]);
+    playTrack(queue[prevIndex], undefined, { skipHistory: true });
   }
 
   function closePlayer() {
@@ -280,6 +313,7 @@ export function usePlayerStore(): PlayerStore {
     state.value.currentTime = 0;
     state.value.currentTrackId = null;
     manualQueueIds.value = [];
+    playHistory.value = [];
     playbackError.value = '';
     mediaSessionService.clear();
     void audioEngine.stop();
@@ -338,6 +372,7 @@ export function usePlayerStore(): PlayerStore {
       onPlaybackState: (event) => {
         if (event.trackId) {
           if (event.trackId !== state.value.currentTrackId) {
+            recordHistory(state.value.currentTrackId);
             manualQueueIds.value = manualQueueIds.value.filter((id) => id !== event.trackId);
           }
           state.value.currentTrackId = event.trackId;
@@ -403,6 +438,7 @@ export function usePlayerStore(): PlayerStore {
   return {
     state,
     manualQueueIds,
+    playHistory,
     currentTrack,
     playbackError,
     playTrack,

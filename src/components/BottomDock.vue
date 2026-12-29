@@ -4,10 +4,12 @@ import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import QueueModal from '@/components/QueueModal.vue';
+import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 
 const route = useRoute();
 const router = useRouter();
+const { resetLibraryView } = useLibraryStore();
 const { currentTrack, state, togglePlay } = usePlayerStore();
 
 const showQueue = ref(false);
@@ -23,6 +25,15 @@ function navigateTo(target: string) {
   router.replace(target).catch(() => {
     // Ignorar navegación redundante o cancelada
   });
+}
+
+function handleMusicTabClick() {
+  resetLibraryView();
+  if (route.path !== '/library') {
+    router.replace('/library').catch(() => {
+      // Ignorar navegación redundante o cancelada
+    });
+  }
 }
 
 function formatDuration(sec: number) {
@@ -72,7 +83,7 @@ function formatDuration(sec: number) {
         type="button"
         class="lace-tab"
         :class="{ 'is-active': activeTab === 'library' }"
-        @click="navigateTo('/library')"
+        @click="handleMusicTabClick"
       >
         <span class="lace-tab__icon">♪</span>
         <span>Música</span>
