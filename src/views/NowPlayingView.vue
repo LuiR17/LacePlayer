@@ -34,6 +34,9 @@ const {
   toggleFavorite,
   getLyricsOffset,
   setLyricsOffset,
+  getTrackMetaStatus,
+  isTrackManualEdited,
+  lookupTrackMetadata,
 } = useLibraryStore();
 
 const showQueue = ref(false);
@@ -42,6 +45,46 @@ const editingTrack = ref(false);
 const showPlaylistPicker = ref(false);
 const showLyrics = ref(false);
 const isCollapsing = ref(false);
+const isSearchingMeta = ref(false);
+const metaToast = ref('');
+let metaToastTimer: number | null = null;
+
+function showMetaToast(message: string) {
+  metaToast.value = message;
+  if (metaToastTimer !== null) window.clearTimeout(metaToastTimer);
+  metaToastTimer = window.setTimeout(() => {
+    metaToast.value = '';
+    metaToastTimer = null;
+  }, 2800);
+}
+
+function activeMetaSubtitle(trackId: string): string {
+  if (isTrackManualEdited(trackId)) return 'Editada manual';
+  switch (getTrackMetaStatus(trackId)) {
+    case 'encontrada':
+      return 'Ya encontrada · protegida';
+    case 'ocupado':
+      return 'Ocupado · reintento 30m';
+    case 'sin_coincidencia':
+      return 'Sin coincidencia';
+    default:
+      return 'Pendiente';
+  }
+}
+
+async function handleLookupActiveTrackMetadata() {
+  const track = activeTrack.value;
+  if (!track || isSearchingMeta.value) return;
+  showMoreMenu.value = false;
+  isSearchingMeta.value = true;
+  showMetaToast(`Buscando metadata de «${track.title}»...`);
+  try {
+    const result = await lookupTrackMetadata(track.id);
+    showMetaToast(result.message);
+  } finally {
+    isSearchingMeta.value = false;
+  }
+}
 
 // Estado de letras sincronizadas
 const lyricLines = ref<LyricLine[]>([]);
@@ -98,6 +141,10 @@ onBeforeUnmount(() => {
   if (collapseTimer !== null) {
     window.clearTimeout(collapseTimer);
     collapseTimer = null;
+  }
+  if (metaToastTimer !== null) {
+    window.clearTimeout(metaToastTimer);
+    metaToastTimer = null;
   }
 });
 
@@ -336,6 +383,7 @@ function formatTime(sec: number) {
             />
           </section>
 
+          <p v-if="metaToast" class="meta-toast">{{ metaToast }}</p>
           <p v-if="playbackError" class="error-note">{{ playbackError }}</p>
 
           <button
@@ -403,6 +451,16 @@ function formatTime(sec: number) {
               "
             >
               <span>✎ Editar información y portada</span>
+            </button>
+
+            <button
+              type="button"
+              class="np-menu-btn"
+              :disabled="isSearchingMeta"
+              @click="handleLookupActiveTrackMetadata"
+            >
+              <span>⌕ Buscar metadata y portada (BETA)</span>
+              <small class="np-menu-sub">{{ activeMetaSubtitle(activeTrack.id) }}</small>
             </button>
 
             <button type="button" class="np-menu-btn is-cancel" @click="showMoreMenu = false">
@@ -517,6 +575,27 @@ function formatTime(sec: number) {
   display: grid;
   gap: 8px;
   box-shadow: 0 0 24px rgba(0, 0, 0, 0.55);
+}
+
+.np-menu-sub {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--lace-font-mono);
+  font-size: 0.68rem;
+  color: var(--lace-ink-muted);
+}
+
+.meta-toast {
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--lace-accent);
+  border-radius: var(--lace-radius-chip);
+  background: var(--lace-accent-soft);
+  color: var(--lace-accent);
+  font-family: var(--lace-font-mono);
+  font-size: 0.68rem;
+  text-align: center;
+  flex-shrink: 0;
 }
 
 .np-menu-head {

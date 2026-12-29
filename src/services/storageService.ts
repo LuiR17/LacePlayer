@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   trackOverrides: {},
   favoriteTrackIds: [],
   playlists: [],
+  metadataLogs: [],
+  metadataPausedUntil: null,
 };
 
 export const storageService = {
@@ -34,6 +36,24 @@ export const storageService = {
             : {},
         favoriteTrackIds: Array.isArray(parsed.favoriteTrackIds) ? parsed.favoriteTrackIds : [],
         playlists: Array.isArray(parsed.playlists) ? parsed.playlists : [],
+        metadataLogs: Array.isArray(parsed.metadataLogs)
+          ? parsed.metadataLogs.map((entry) => {
+              const msg = typeof entry.message === 'string' ? entry.message : '';
+              if (/\{.*"error"|HTTP\s*\d{3}/i.test(msg)) {
+                return {
+                  ...entry,
+                  message:
+                    'El servicio de música estuvo ocupado o no disponible. Se reintentará más tarde.',
+                };
+              }
+              return entry;
+            })
+          : [],
+        metadataPausedUntil:
+          typeof parsed.metadataPausedUntil === 'number' &&
+          Number.isFinite(parsed.metadataPausedUntil)
+            ? parsed.metadataPausedUntil
+            : null,
       };
     } catch {
       return structuredClone(DEFAULT_SETTINGS);

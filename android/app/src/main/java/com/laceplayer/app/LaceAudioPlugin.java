@@ -40,6 +40,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -139,6 +141,112 @@ public class LaceAudioPlugin extends Plugin implements LacePlaybackService.Servi
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(call, intent, "folderPickedCallback");
+    }
+
+    @PluginMethod
+    public void downloadAndSaveCover(PluginCall call) {
+        String urlString = call.getString("url", "");
+        String trackId = call.getString("trackId", "track");
+        String userAgent = call.getString("userAgent", "LacePlayer/1.0 (lovelacesoftwarestudio@gmail.com)");
+
+        if (urlString == null || urlString.isEmpty()) {
+            JSObject empty = new JSObject();
+            empty.put("saved", false);
+            empty.put("message", "URL de portada vacía.");
+            call.resolve(empty);
+            return;
+        }
+
+        scanExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = urlString;
+                int status = 0;
+
+                // Seguir redirecciones (Cover Art Archive redirige 307 hacia archive.org)
+                for (int hop = 0; hop < 5; hop++) {
+                    if (conn != null) conn.disconnect();
+                    conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(12000);
+                    conn.setRequestProperty("User-Agent", userAgent);
+                    conn.connect();
+                    status = conn.getResponseCode();
+                    if (status == HttpURLConnection.HTTP_MOVED_TEMP
+                            || status == HttpURLConnection.HTTP_MOVED_PERM
+                            || status == 307
+                            || status == 308) {
+                        String location = conn.getHeaderField("Location");
+                        if (location == null || location.isEmpty()) break;
+                        currentUrl = location;
+                        continue;
+                    }
+                    break;
+                }
+
+                if (conn == null || status != HttpURLConnection.HTTP_OK) {
+                    JSObject notFound = new JSObject();
+                    notFound.put("saved", false);
+                    notFound.put("status", status);
+                    String friendlyMsg;
+                    if (status == 404) {
+                        friendlyMsg = "Este álbum no tiene portada disponible.";
+                    } else if (status == 503 || status == 429) {
+                        friendlyMsg = "El servicio de portadas está ocupado. Inténtalo más tarde.";
+                    } else {
+                        friendlyMsg = "No se pudo descargar la portada en este momento.";
+                    }
+                    notFound.put("message", friendlyMsg);
+                    call.resolve(notFound);
+                    return;
+                }
+
+                Bitmap decoded;
+                try (InputStream is = conn.getInputStream()) {
+                    decoded = BitmapFactory.decodeStream(is);
+                }
+
+                if (decoded == null) {
+                    JSObject invalid = new JSObject();
+                    invalid.put("saved", false);
+                    invalid.put("message", "La imagen descargada no es válida.");
+                    call.resolve(invalid);
+                    return;
+                }
+
+                File artDir = new File(getContext().getFilesDir(), "lace_custom_art");
+                if (!artDir.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    artDir.mkdirs();
+                }
+
+                String safeId = trackId.replaceAll("[^a-zA-Z0-9_-]", "_");
+                File outFile = new File(artDir, "mb_" + safeId + "_" + System.currentTimeMillis() + ".jpg");
+                Bitmap scaled = scaleDownIfNeeded(decoded, 640);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 88, fos);
+                }
+                if (scaled != decoded) {
+                    scaled.recycle();
+                }
+                decoded.recycle();
+
+                String path = outFile.getAbsolutePath();
+                JSObject ok = new JSObject();
+                ok.put("saved", true);
+                ok.put("coverPath", path);
+                ok.put("coverUrl", "file://" + path);
+                call.resolve(ok);
+            } catch (Exception e) {
+                JSObject fail = new JSObject();
+                fail.put("saved", false);
+                fail.put("message", "No se pudo descargar la portada. Revisa tu conexión.");
+                call.resolve(fail);
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
     }
 
     @PluginMethod

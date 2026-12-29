@@ -1,5 +1,6 @@
 export type RepeatMode = 'off' | 'all' | 'one';
 export type ThemeMode = 'dark' | 'light';
+export type MetaStatus = 'pendiente' | 'ocupado' | 'encontrada' | 'sin_coincidencia';
 export type TrackRuleReason =
   | 'manual-include'
   | 'manual-exclude'
@@ -31,6 +32,22 @@ export interface FolderRule {
   trackCount?: number;
 }
 
+export interface CoverCandidate {
+  id: string; // release-group id de MusicBrainz
+  album: string;
+  url: string;
+  year?: number;
+}
+
+export interface MetadataLogEntry {
+  id: string;
+  trackId: string;
+  trackTitle: string;
+  stage: 'title' | 'musicbrainz' | 'cover' | 'network';
+  message: string;
+  timestamp: number;
+}
+
 export interface TrackMetadataOverride {
   title?: string;
   artist?: string;
@@ -39,6 +56,11 @@ export interface TrackMetadataOverride {
   coverPath?: string;
   coverUrl?: string;
   lyricsOffset?: number; // Ajuste de sincronización de letra en segundos (ej. -0.5, +0.5)
+  coverCandidates?: CoverCandidate[]; // Alternativas de portada detectadas en Cover Art Archive
+  metaStatus?: MetaStatus; // Estado de la cola automática de metadatos
+  nextRetryAt?: number; // Timestamp ms para reintentar si está 'ocupado'
+  manualEdited?: boolean; // Si el usuario editó manualmente, la cola automática no sobrescribe
+  manualCover?: boolean; // true solo cuando el usuario eligió o quitó una portada manualmente
 }
 
 export interface Playlist {
@@ -56,6 +78,8 @@ export interface AppSettings {
   trackOverrides: Record<string, TrackMetadataOverride>; // Ediciones manuales de título/artista/álbum/portada
   favoriteTrackIds: string[]; // Canciones marcadas como favoritas
   playlists: Playlist[]; // Playlists creadas por el usuario
+  metadataLogs: MetadataLogEntry[]; // Registro de fallos en búsqueda de metadatos/portadas
+  metadataPausedUntil?: number | null; // Timestamp ms de pausa tras 3 fallos seguidos
 }
 
 export interface PlayerState {

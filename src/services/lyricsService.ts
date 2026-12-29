@@ -1,6 +1,9 @@
 import { isAndroidNative } from '@/services/LibraryScanner';
 import { LaceAudio } from '@/services/nativeAudioPlugin';
+import { limpiarAlbum, limpiarArtista, limpiarTitulo } from '@/services/titleCleaner';
 import type { Track } from '@/types/music';
+
+export { limpiarAlbum, limpiarArtista, limpiarTitulo };
 
 export interface LyricLine {
   tiempo: number;
@@ -53,34 +56,6 @@ export function parsearLRC(lrc: string): LyricLine[] {
   }
 
   return results.sort((a, b) => a.tiempo - b.tiempo);
-}
-
-export function limpiarTitulo(titulo: string): string {
-  return titulo
-    .replace(/\.(mp3|flac|wav|m4a|ogg)$/i, '')
-    .replace(
-      /\s*[([](official(\s+music)?\s+video|video\s+oficial|official\s+audio|audio\s+oficial|lyric(s)?(\s+video)?|visualizer|mv|hd|4k|remastered.*?|en\s+vivo|live)[)\]]/gi,
-      '',
-    )
-    .replace(/\s+(feat\.?|ft\.?)\s+.*$/i, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
-
-export function limpiarArtista(artista: string): string {
-  const clean = artista.trim();
-  if (!clean || /^(desconocido|<unknown>|unknown|varios|various artists)$/i.test(clean)) {
-    return '';
-  }
-  return clean.replace(/\s+(feat\.?|ft\.?)\s+.*$/i, '').trim();
-}
-
-export function limpiarAlbum(album: string): string {
-  const clean = album.trim();
-  if (!clean || /^(sin álbum|unknown|<unknown>|desconocido|whatsapp audio|download|music)$/i.test(clean)) {
-    return '';
-  }
-  return clean;
 }
 
 function loadCache(): Record<string, CachedLyricsEntry> {

@@ -73,11 +73,24 @@ export interface NativePlaybackSnapshot {
   queueIds?: string[];
 }
 
+export interface NativeDownloadCoverResponse {
+  saved: boolean;
+  coverPath?: string;
+  coverUrl?: string;
+  status?: number;
+  message?: string;
+}
+
 export interface LaceAudioPluginInterface {
   scanLibrary(): Promise<NativeScanResponse>;
   getPlaybackState(): Promise<NativePlaybackSnapshot>;
   pickFolder(): Promise<FolderPickResult>;
   pickImage(options: { trackId: string }): Promise<ImagePickResult>;
+  downloadAndSaveCover(options: {
+    url: string;
+    trackId: string;
+    userAgent?: string;
+  }): Promise<NativeDownloadCoverResponse>;
   readLocalLyrics(options: {
     folderPath: string;
     fileName: string;

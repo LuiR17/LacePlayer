@@ -3,7 +3,7 @@ import { IonContent, IonPage, onIonViewDidEnter, onIonViewWillLeave } from '@ion
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import laceSplashArt from '@/assets/lace-icon-source.jpg';
+import laceSplashArt from '@/assets/lace-splash-art.jpg';
 
 const router = useRouter();
 const progress = ref(0);
@@ -75,8 +75,8 @@ onBeforeUnmount(clearTimers);
 
 <style scoped>
 .splash-content {
-  --background: #09026a;
-  --color: #e6e8f4;
+  --background: #f1f1f1;
+  --color: #0a00a8;
 }
 
 .splash {
@@ -87,7 +87,7 @@ onBeforeUnmount(clearTimers);
   padding: calc(16px + env(safe-area-inset-top, 0px)) 16px
     calc(24px + env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
-  background: #09026a;
+  background: #f1f1f1;
   cursor: pointer;
 }
 
@@ -120,13 +120,13 @@ onBeforeUnmount(clearTimers);
 }
 
 .splash__bars span {
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(190, 200, 255, 0.3);
+  background: rgba(10, 0, 168, 0.12);
+  border: 1px solid rgba(10, 0, 168, 0.3);
 }
 
 .splash__bars span.is-on {
-  background: #c8ccd8;
-  border-color: #ffffff;
+  background: #0a00a8;
+  border-color: #0a00a8;
 }
 
 .splash__status {
@@ -134,6 +134,6 @@ onBeforeUnmount(clearTimers);
   font-family: var(--lace-font-mono);
   font-size: 0.72rem;
   letter-spacing: 0.08em;
-  color: rgba(230, 234, 255, 0.85);
+  color: rgba(10, 0, 168, 0.82);
 }
 </style>

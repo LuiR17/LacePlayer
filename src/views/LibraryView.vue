@@ -37,6 +37,9 @@ const {
   includeTrack,
   addFolder,
   resetTrackRule,
+  getTrackMetaStatus,
+  isTrackManualEdited,
+  lookupTrackMetadata,
   scanLibrary,
 } = useLibraryStore();
 const { state, playTrack, addToQueueNext, removeTrackFromQueue } = usePlayerStore();
@@ -56,6 +59,7 @@ const playlistTargetTrack = ref<Track | null>(null);
 const selectedTrackForMenu = ref<Track | null>(null);
 const editingTrack = ref<Track | null>(null);
 const trackPendingDelete = ref<Track | null>(null);
+const searchingMetadataId = ref<string | null>(null);
 const queueFeedback = ref('');
 let queueFeedbackTimer: number | null = null;
 const deleteError = ref('');
@@ -316,6 +320,34 @@ function editSelectedTrack() {
   if (!selectedTrackForMenu.value) return;
   editingTrack.value = selectedTrackForMenu.value;
   closeTrackMenu();
+}
+
+function trackMetaSubtitle(trackId: string): string {
+  if (isTrackManualEdited(trackId)) return 'Editada manual · no se sobrescribe automáticamente';
+  switch (getTrackMetaStatus(trackId)) {
+    case 'encontrada':
+      return 'Ya encontrada · protegida ante nuevos escaneos';
+    case 'ocupado':
+      return 'Estado: Servidor ocupado · reintento automático en 30 min';
+    case 'sin_coincidencia':
+      return 'Estado: Sin coincidencia · toca para reintentar';
+    default:
+      return 'Estado: Pendiente · busca en MusicBrainz + Cover Art';
+  }
+}
+
+async function searchSelectedTrackMetadata() {
+  const target = selectedTrackForMenu.value;
+  if (!target || searchingMetadataId.value) return;
+  searchingMetadataId.value = target.id;
+  closeTrackMenu();
+  showToast(`Buscando metadata de «${target.title}»...`);
+  try {
+    const result = await lookupTrackMetadata(target.id);
+    showToast(result.message);
+  } finally {
+    searchingMetadataId.value = null;
+  }
 }
 
 function hideSelectedTrackOnly() {
@@ -698,6 +730,16 @@ function formatDuration(sec: number) {
             <button type="button" class="sheet-btn" @click="editSelectedTrack">
               <span>✎ Editar información y portada</span>
               <small>Cambia el título, artista, álbum o imagen de portada</small>
+            </button>
+
+            <button
+              type="button"
+              class="sheet-btn"
+              :disabled="searchingMetadataId === selectedTrackForMenu.id"
+              @click="searchSelectedTrackMetadata"
+            >
+              <span>⌕ Buscar metadata y portada (BETA)</span>
+              <small>{{ trackMetaSubtitle(selectedTrackForMenu.id) }}</small>
             </button>
 
             <button type="button" class="sheet-btn" @click="hideSelectedTrackOnly">
@@ -1134,6 +1176,8 @@ function formatDuration(sec: number) {
 .action-sheet {
   width: 100%;
   max-width: 420px;
+  max-height: 82vh;
+  overflow-y: auto;
   min-width: 0;
   margin: 0 auto;
   box-sizing: border-box;
@@ -1168,6 +1212,11 @@ function formatDuration(sec: number) {
   font-family: var(--lace-font-ui);
   font-size: 0.86rem;
   cursor: pointer;
+}
+
+.sheet-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .sheet-btn small {

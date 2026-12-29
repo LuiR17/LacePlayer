@@ -3,22 +3,36 @@ import { IonContent, IonPage } from '@ionic/vue';
 import { computed, ref } from 'vue';
 
 import BottomDock from '@/components/BottomDock.vue';
+import TrackEditModal from '@/components/TrackEditModal.vue';
 import { countCachedLyrics, descargarLetrasOffline } from '@/services/lyricsService';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
-import type { FolderRule } from '@/types/music';
+import type { FolderRule, MetadataLogEntry, Track } from '@/types/music';
 
 const {
   settings,
+  allTracks,
   visibleTracks,
   foldersWithCounts,
   manualExcludedTracks,
   manualIncludedTracks,
   folderExcludedTracks,
   isScanning,
+  isAutoFixingMetadata,
+  metadataQueuePaused,
+  metadataProgress,
+  metadataStatusMessage,
+  metadataQueueStats,
+  metadataPausedRemainingMinutes,
   lastScanMessage,
   scanLibrary,
   pickFolder,
+  cleanAllTitlesLocal,
+  autoFixMetadataBatch,
+  pauseAutoFixMetadata,
+  retryNotFoundMetadata,
+  dismissMetadataLog,
+  clearMetadataLogs,
   requestNotificationPermission,
   addFolder,
   setFolderIncluded,
@@ -37,6 +51,43 @@ const pickerMessage = ref('');
 const downloadingLyrics = ref(false);
 const lyricsDownloadMsg = ref('');
 const cachedLyricsCount = ref(0);
+const editingTrack = ref<Track | null>(null);
+
+// Secciones contraíbles para mantener la vista de Ajustes compacta
+const expandedSections = ref({
+  excludedFolders: false,
+  manualExcludedTracks: false,
+  folderExcludedTracks: false,
+  metadataLogs: false,
+});
+
+function toggleSection(key: keyof typeof expandedSections.value) {
+  expandedSections.value[key] = !expandedSections.value[key];
+}
+
+const progressPercent = computed(() => {
+  const { done, total } = metadataProgress.value;
+  if (!total) return 0;
+  return Math.min(100, Math.round((done / total) * 100));
+});
+
+function stageLabel(stage: MetadataLogEntry['stage']): string {
+  switch (stage) {
+    case 'title':
+      return 'Título/Artista';
+    case 'musicbrainz':
+      return 'MusicBrainz';
+    case 'cover':
+      return 'Portada';
+    case 'network':
+      return 'Red/Límite';
+  }
+}
+
+function openTrackForEdit(trackId: string) {
+  const track = allTracks.value.find((t) => t.id === trackId);
+  if (track) editingTrack.value = track;
+}
 
 function refreshCachedCount() {
   cachedLyricsCount.value = countCachedLyrics(visibleTracks.value.map((t) => t.id));
@@ -160,32 +211,43 @@ async function handleNotificationPermission() {
         </section>
 
         <section class="panel">
-          <h2>CARPETAS EXCLUIDAS ({{ excludedFolders.length }})</h2>
-          <div class="pill-row">
-            <span v-for="folder in excludedFolders" :key="folder.id" class="pill is-warn">
-              {{ folder.label }}
-              <em v-if="typeof folder.trackCount === 'number'">({{ folder.trackCount }})</em>
-              <button
-                type="button"
-                title="Incluir carpeta"
-                :aria-label="`Incluir ${folder.label}`"
-                @click="setFolderIncluded(folder.id, true)"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                title="Eliminar regla"
-                :aria-label="`Quitar ${folder.label}`"
-                @click="removeFolder(folder.id)"
-              >
-                ×
-              </button>
-            </span>
-          </div>
-          <button type="button" class="btn-outline" @click="openFolderPicker('exclude')">
-            + Excluir carpeta desde el explorador
+          <button
+            type="button"
+            class="panel-collapse-head"
+            :aria-expanded="expandedSections.excludedFolders"
+            @click="toggleSection('excludedFolders')"
+          >
+            <h2>CARPETAS EXCLUIDAS ({{ excludedFolders.length }})</h2>
+            <span class="collapse-chevron">{{ expandedSections.excludedFolders ? '▾' : '▸' }}</span>
           </button>
+          <template v-if="expandedSections.excludedFolders">
+            <div v-if="excludedFolders.length" class="pill-row">
+              <span v-for="folder in excludedFolders" :key="folder.id" class="pill is-warn">
+                {{ folder.label }}
+                <em v-if="typeof folder.trackCount === 'number'">({{ folder.trackCount }})</em>
+                <button
+                  type="button"
+                  title="Incluir carpeta"
+                  :aria-label="`Incluir ${folder.label}`"
+                  @click="setFolderIncluded(folder.id, true)"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  title="Eliminar regla"
+                  :aria-label="`Quitar ${folder.label}`"
+                  @click="removeFolder(folder.id)"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+            <p v-else class="empty-note">No hay carpetas excluidas.</p>
+            <button type="button" class="btn-outline" @click="openFolderPicker('exclude')">
+              + Excluir carpeta desde el explorador
+            </button>
+          </template>
         </section>
 
         <section class="panel">
@@ -208,21 +270,33 @@ async function handleNotificationPermission() {
         </section>
 
         <section class="panel">
-          <h2>AUDIOS EXCLUIDOS MANUALMENTE ({{ manualExcludedTracks.length }})</h2>
-          <p v-if="!manualExcludedTracks.length" class="empty-note">
-            No hay audios ocultados manualmente.
-          </p>
-          <ul v-else class="excluded-list">
-            <li v-for="track in manualExcludedTracks" :key="track.id">
-              <div>
-                <strong>{{ track.title }}</strong>
-                <small>{{ track.fileName }} · {{ track.duration }}s</small>
-              </div>
-              <button type="button" class="restore-btn" @click="includeTrack(track.id)">
-                ↻ Incluir
-              </button>
-            </li>
-          </ul>
+          <button
+            type="button"
+            class="panel-collapse-head"
+            :aria-expanded="expandedSections.manualExcludedTracks"
+            @click="toggleSection('manualExcludedTracks')"
+          >
+            <h2>AUDIOS EXCLUIDOS MANUALMENTE ({{ manualExcludedTracks.length }})</h2>
+            <span class="collapse-chevron">{{
+              expandedSections.manualExcludedTracks ? '▾' : '▸'
+            }}</span>
+          </button>
+          <template v-if="expandedSections.manualExcludedTracks">
+            <p v-if="!manualExcludedTracks.length" class="empty-note">
+              No hay audios ocultados manualmente.
+            </p>
+            <ul v-else class="excluded-list">
+              <li v-for="track in manualExcludedTracks" :key="track.id">
+                <div>
+                  <strong>{{ track.title }}</strong>
+                  <small>{{ track.fileName }} · {{ track.duration }}s</small>
+                </div>
+                <button type="button" class="restore-btn" @click="includeTrack(track.id)">
+                  ↻ Incluir
+                </button>
+              </li>
+            </ul>
+          </template>
         </section>
 
         <section class="panel">
@@ -244,24 +318,175 @@ async function handleNotificationPermission() {
         </section>
 
         <section class="panel">
-          <h2>EN CARPETAS EXCLUIDAS / CORTOS ({{ folderExcludedTracks.length }})</h2>
-          <p v-if="!folderExcludedTracks.length" class="empty-note">
-            No hay audios bloqueados por carpeta o duración.
+          <button
+            type="button"
+            class="panel-collapse-head"
+            :aria-expanded="expandedSections.folderExcludedTracks"
+            @click="toggleSection('folderExcludedTracks')"
+          >
+            <h2>EN CARPETAS EXCLUIDAS / CORTOS ({{ folderExcludedTracks.length }})</h2>
+            <span class="collapse-chevron">{{
+              expandedSections.folderExcludedTracks ? '▾' : '▸'
+            }}</span>
+          </button>
+          <template v-if="expandedSections.folderExcludedTracks">
+            <p v-if="!folderExcludedTracks.length" class="empty-note">
+              No hay audios bloqueados por carpeta o duración.
+            </p>
+            <ul v-else class="excluded-list">
+              <li v-for="item in folderExcludedTracks" :key="item.track.id">
+                <div>
+                  <strong>{{ item.track.title }}</strong>
+                  <small>
+                    {{ item.reason === 'too-short' ? 'Audio corto' : 'Carpeta excluida' }} ·
+                    {{ item.track.duration }}s
+                  </small>
+                </div>
+                <button type="button" class="include-btn" @click="includeTrack(item.track.id)">
+                  + Incluir solo este
+                </button>
+              </li>
+            </ul>
+          </template>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head-row">
+            <h2>AUTO-CORRECCIÓN (MUSICBRAINZ + PORTADAS)</h2>
+            <span class="beta-badge">BETA</span>
+          </div>
+          <p class="empty-note">
+            Función en fase <strong>BETA</strong>: consulta MusicBrainz y Cover Art Archive en
+            cola (máx. 1 req/s) al abrir la app, al volver de segundo plano y de forma periódica.
+            Guarda todo localmente sin modificar el archivo ni sobrescribir ediciones manuales.
           </p>
-          <ul v-else class="excluded-list">
-            <li v-for="item in folderExcludedTracks" :key="item.track.id">
-              <div>
-                <strong>{{ item.track.title }}</strong>
-                <small>
-                  {{ item.reason === 'too-short' ? 'Audio corto' : 'Carpeta excluida' }} ·
-                  {{ item.track.duration }}s
-                </small>
-              </div>
-              <button type="button" class="include-btn" @click="includeTrack(item.track.id)">
-                + Incluir solo este
-              </button>
-            </li>
-          </ul>
+
+          <div class="meta-stats-row">
+            <span class="stat-chip">Pend: {{ metadataQueueStats.pending }}</span>
+            <span class="stat-chip is-warn">Ocup: {{ metadataQueueStats.busy }}</span>
+            <span class="stat-chip is-ok">OK: {{ metadataQueueStats.found }}</span>
+            <span class="stat-chip">Sin coinc: {{ metadataQueueStats.notFound }}</span>
+            <span v-if="metadataQueueStats.manualEdited" class="stat-chip">
+              Manual: {{ metadataQueueStats.manualEdited }}
+            </span>
+          </div>
+
+          <p v-if="metadataPausedRemainingMinutes > 0" class="pause-note">
+            Cola pausada automáticamente tras 3 fallos seguidos. Reintento en ~{{
+              metadataPausedRemainingMinutes
+            }}
+            min.
+          </p>
+          <p v-else-if="metadataQueuePaused && !isAutoFixingMetadata" class="pause-note">
+            Cola en pausa manual.
+          </p>
+
+          <div v-if="isAutoFixingMetadata || metadataProgress.total > 0" class="meta-progress">
+            <div class="meta-progress__bar">
+              <div class="meta-progress__fill" :style="{ width: `${progressPercent}%` }" />
+            </div>
+            <small>
+              {{ metadataProgress.done }}/{{ metadataProgress.total }} ·
+              {{ metadataProgress.updated }} actualizadas ·
+              {{ metadataProgress.covers }} portadas ·
+              {{ metadataProgress.failed }} avisos
+            </small>
+          </div>
+
+          <div class="notif-actions">
+            <button
+              type="button"
+              class="btn-outline"
+              :disabled="isAutoFixingMetadata || !visibleTracks.length"
+              @click="cleanAllTitlesLocal"
+            >
+              Limpiar títulos (offline)
+            </button>
+            <button
+              v-if="isAutoFixingMetadata"
+              type="button"
+              class="btn-outline is-danger"
+              @click="pauseAutoFixMetadata"
+            >
+              ❚❚ Pausar
+            </button>
+            <button
+              v-else
+              type="button"
+              class="btn-outline"
+              :disabled="!metadataQueueStats.notFound"
+              @click="retryNotFoundMetadata"
+            >
+              ↺ Volver a buscar las no encontradas ({{ metadataQueueStats.notFound }})
+            </button>
+          </div>
+          <button
+            type="button"
+            class="rescan-btn"
+            :disabled="isAutoFixingMetadata || !visibleTracks.length"
+            @click="autoFixMetadataBatch({ trigger: 'manual' })"
+          >
+            {{
+              isAutoFixingMetadata
+                ? `PROCESANDO ${metadataProgress.done}/${metadataProgress.total}...`
+                : metadataQueuePaused || metadataPausedRemainingMinutes > 0
+                  ? `▶ REANUDAR COLA (${metadataQueueStats.eligible} listas)`
+                  : `↻ PROCESAR COLA (${metadataQueueStats.eligible} listas)`
+            }}
+          </button>
+          <p v-if="metadataStatusMessage" class="rescan-msg">{{ metadataStatusMessage }}</p>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head-row">
+            <button
+              type="button"
+              class="panel-collapse-head"
+              :aria-expanded="expandedSections.metadataLogs"
+              @click="toggleSection('metadataLogs')"
+            >
+              <h2>NOTIFICACIONES DE METADATOS ({{ settings.metadataLogs.length }})</h2>
+              <span class="collapse-chevron">{{ expandedSections.metadataLogs ? '▾' : '▸' }}</span>
+            </button>
+            <button
+              v-if="settings.metadataLogs.length && expandedSections.metadataLogs"
+              type="button"
+              class="btn-link"
+              @click="clearMetadataLogs"
+            >
+              Limpiar
+            </button>
+          </div>
+          <template v-if="expandedSections.metadataLogs">
+            <p v-if="!settings.metadataLogs.length" class="empty-note">
+              Sin avisos. Aquí aparecerán las canciones cuya búsqueda de nombre o portada falló.
+            </p>
+            <ul v-else class="excluded-list">
+              <li v-for="log in settings.metadataLogs" :key="log.id">
+                <div>
+                  <strong>{{ log.trackTitle }}</strong>
+                  <small>{{ stageLabel(log.stage) }} · {{ log.message }}</small>
+                </div>
+                <div class="log-actions">
+                  <button
+                    type="button"
+                    class="include-btn"
+                    @click="openTrackForEdit(log.trackId)"
+                  >
+                    ✎ Editar
+                  </button>
+                  <button
+                    type="button"
+                    class="restore-btn"
+                    aria-label="Descartar aviso"
+                    @click="dismissMetadataLog(log.id)"
+                  >
+                    ×
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </template>
         </section>
 
         <section class="panel">
@@ -349,6 +574,8 @@ async function handleNotificationPermission() {
           </div>
         </div>
       </Teleport>
+
+      <TrackEditModal :track="editingTrack" @close="editingTrack = null" />
     </ion-content>
 
     <BottomDock />
@@ -497,6 +724,127 @@ async function handleNotificationPermission() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.panel-head-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-collapse-head {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.collapse-chevron {
+  color: var(--lace-accent);
+  font-family: var(--lace-font-mono);
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.beta-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--lace-accent-rose);
+  border-radius: var(--lace-radius-chip);
+  background: var(--lace-accent-rose-soft);
+  color: var(--lace-accent-rose);
+  font-family: var(--lace-font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+}
+
+.meta-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.stat-chip {
+  padding: 2px 7px;
+  border: 1px solid var(--lace-border-soft);
+  border-radius: var(--lace-radius-chip);
+  background: var(--lace-surface-alt);
+  color: var(--lace-ink-muted);
+  font-family: var(--lace-font-mono);
+  font-size: 0.66rem;
+}
+
+.stat-chip.is-ok {
+  border-color: var(--lace-accent);
+  color: var(--lace-accent);
+}
+
+.stat-chip.is-warn {
+  border-color: var(--lace-accent-rose);
+  color: var(--lace-accent-rose);
+}
+
+.pause-note {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--lace-accent-rose);
+  border-radius: var(--lace-radius-chip);
+  background: var(--lace-accent-rose-soft);
+  color: var(--lace-accent-rose);
+  font-family: var(--lace-font-mono);
+  font-size: 0.7rem;
+}
+
+.meta-progress {
+  display: grid;
+  gap: 4px;
+}
+
+.meta-progress__bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--lace-surface-alt);
+  border: 1px solid var(--lace-border-soft);
+  overflow: hidden;
+}
+
+.meta-progress__fill {
+  height: 100%;
+  background: var(--lace-accent);
+  transition: width 0.25s ease;
+}
+
+.meta-progress small {
+  font-family: var(--lace-font-mono);
+  font-size: 0.68rem;
+  color: var(--lace-ink-muted);
+}
+
+.btn-link {
+  border: 0;
+  background: transparent;
+  color: var(--lace-accent-rose);
+  font-family: var(--lace-font-mono);
+  font-size: 0.7rem;
+  cursor: pointer;
+  padding: 0;
+}
+
+.log-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .excluded-list {

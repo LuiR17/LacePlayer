@@ -6,4 +6,13 @@
 
 <script setup lang="ts">
 import { IonApp, IonRouterOutlet } from '@ionic/vue';
+import { onMounted } from 'vue';
+
+import { useLibraryStore } from '@/stores/useLibraryStore';
+
+const { initMetadataScheduler } = useLibraryStore();
+
+onMounted(() => {
+  initMetadataScheduler();
+});
 </script>
