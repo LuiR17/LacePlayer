@@ -31,10 +31,11 @@ import '@ionic/vue/css/display.css';
 /* @import '@ionic/vue/css/palettes/dark.class.css'; */
 import '@ionic/vue/css/palettes/dark.system.css';
 
-/* Theme variables */
+/* Theme variables & global styles */
 import './theme/variables.css';
+import './theme/global.css';
 
-const app = createApp(App).use(IonicVue).use(router);
+const app = createApp(App).use(IonicVue, { animated: false }).use(router);
 
 router.isReady().then(() => {
   app.mount('#app');

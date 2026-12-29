@@ -1,2 +1,57 @@
-/* For information on how to create your own theme, please refer to:
-http://ionicframework.com/docs/theming/ */
+/* Lace Player - Tokens visuales fieles a las capturas (Día / Noche Pixelwave) */
+
+:root {
+  /* Modo Día (por defecto en las capturas) */
+  --lace-bg: #f2efe4;
+  --lace-surface: #fbf9f2;
+  --lace-surface-alt: #e8e3d3;
+  --lace-ink: #171c1f;
+  --lace-ink-muted: #5b6468;
+
+  --lace-accent: #1d6f63;          /* Verde azulado principal / pista activa */
+  --lace-accent-soft: rgba(29, 111, 99, 0.14);
+  --lace-accent-rose: #c94b7d;     /* Indicador secundario / exclusiones */
+  --lace-accent-rose-soft: rgba(201, 75, 125, 0.14);
+
+  --lace-border: #2b3538;
+  --lace-border-soft: rgba(43, 53, 56, 0.22);
+  --lace-active-frame: #1d6f63;
+
+  --lace-font-pixel: 'Press Start 2P', 'VT323', ui-monospace, monospace;
+  --lace-font-ui: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --lace-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --lace-radius-card: 6px;
+  --lace-radius-chip: 4px;
+  --lace-nav-height: 62px;
+  --lace-mini-height: 54px;
+
+  --ion-background-color: var(--lace-bg);
+  --ion-text-color: var(--lace-ink);
+  --ion-toolbar-background: var(--lace-bg);
+  --ion-color-primary: var(--lace-accent);
+}
+
+:root.lace-dark,
+.lace-dark {
+  /* Modo Noche */
+  --lace-bg: #0f1418;
+  --lace-surface: #161e24;
+  --lace-surface-alt: #1e2830;
+  --lace-ink: #eef2f3;
+  --lace-ink-muted: #93a1a8;
+
+  --lace-accent: #2ec4b6;          /* Cian/turquesa de marco activo y ecualizador */
+  --lace-accent-soft: rgba(46, 196, 182, 0.16);
+  --lace-accent-rose: #e06392;
+  --lace-accent-rose-soft: rgba(224, 99, 146, 0.16);
+
+  --lace-border: #3a4a52;
+  --lace-border-soft: rgba(238, 242, 243, 0.16);
+  --lace-active-frame: #2ec4b6;
+
+  --ion-background-color: var(--lace-bg);
+  --ion-text-color: var(--lace-ink);
+  --ion-toolbar-background: var(--lace-bg);
+  --ion-color-primary: var(--lace-accent);
+}

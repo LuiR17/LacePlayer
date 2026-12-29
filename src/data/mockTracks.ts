@@ -1,0 +1,65 @@
+import type { FolderRule, Track } from '@/types/music';
+
+export const MOCK_FOLDERS: FolderRule[] = [
+  { id: 'f-music', path: '/storage/emulated/0/Music', label: 'Music', included: true },
+  { id: 'f-downloads', path: '/storage/emulated/0/Download', label: 'Download', included: true },
+  {
+    id: 'f-whatsapp',
+    path: '/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Audio',
+    label: 'WhatsApp Audio',
+    included: false,
+  },
+];
+
+export const MOCK_TRACKS: Track[] = [
+  {
+    id: 't-001',
+    title: 'Neon Highway',
+    artist: 'Synthwave Collective',
+    album: 'Midnight Protocol',
+    duration: 214,
+    folderPath: '/storage/emulated/0/Music',
+    fileName: 'neon-highway.mp3',
+    uri: '',
+    year: 2024,
+    genre: 'Synthwave',
+    format: 'mp3',
+  },
+  {
+    id: 't-002',
+    title: 'Quito After Rain',
+    artist: 'Lace Sessions',
+    album: 'Concrete & Mist',
+    duration: 196,
+    folderPath: '/storage/emulated/0/Music',
+    fileName: 'quito-after-rain.flac',
+    uri: '',
+    year: 2025,
+    genre: 'Electronic',
+    format: 'flac',
+  },
+  {
+    id: 't-003',
+    title: 'Chrome Heartbeat',
+    artist: 'Null Sector',
+    album: 'Subroutine 04',
+    duration: 248,
+    folderPath: '/storage/emulated/0/Download',
+    fileName: 'chrome-heartbeat.mp3',
+    uri: '',
+    year: 2026,
+    genre: 'Cyberpunk',
+    format: 'mp3',
+  },
+  {
+    id: 't-004',
+    title: 'AUD-20261220-WA0012',
+    artist: 'Desconocido',
+    album: 'WhatsApp Audio',
+    duration: 18,
+    folderPath: '/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Audio',
+    fileName: 'AUD-20261220-WA0012.m4a',
+    uri: '',
+    format: 'm4a',
+  },
+];

@@ -1,0 +1,51 @@
+/* Estilos globales para Lace Player */
+
+html,
+body,
+#app,
+ion-app {
+  height: 100%;
+  background: var(--lace-bg);
+  color: var(--lace-ink);
+  font-family: var(--lace-font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+.lace-display {
+  font-family: var(--lace-font-pixel);
+  letter-spacing: 0.06em;
+}
+
+.lace-surface {
+  background: var(--lace-surface);
+  border: 1px solid var(--lace-border-soft);
+  border-radius: var(--lace-radius-card);
+}
+
+/* Scanlines sutiles para SplashView y NowPlayingView */
+.lace-scanlines {
+  position: relative;
+  overflow: hidden;
+}
+
+.lace-scanlines::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 2px,
+    rgba(0, 0, 0, 0.14) 3px,
+    rgba(0, 0, 0, 0.14) 4px
+  );
+}
+
+ion-router-outlet > .ion-page:not(.ion-page-hidden) {
+  z-index: 1;
+}
+
+ion-router-outlet > .ion-page.ion-page-hidden {
+  display: none !important;
+}
