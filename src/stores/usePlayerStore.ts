@@ -1,3 +1,4 @@
+import { App as CapApp } from '@capacitor/app';
 import type { ComputedRef, Ref } from 'vue';
 import { computed, ref } from 'vue';
 
@@ -61,6 +62,7 @@ export interface PlayerStore {
   closePlayer: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
+  syncWithNativeService: () => Promise<void>;
 }
 
 export function usePlayerStore(): PlayerStore {
@@ -356,6 +358,39 @@ export function usePlayerStore(): PlayerStore {
     void audioEngine.setModes(state.value.shuffle, state.value.repeat);
   }
 
+  async function syncWithNativeService(): Promise<void> {
+    const snap = await audioEngine.getNativePlaybackState();
+    if (!snap.active) return;
+
+    if (snap.trackId) {
+      state.value.currentTrackId = snap.trackId;
+    }
+    if (typeof snap.isPlaying === 'boolean') {
+      state.value.isPlaying = snap.isPlaying;
+    }
+    if (typeof snap.position === 'number') {
+      state.value.currentTime = snap.position;
+    }
+    if (typeof snap.shuffle === 'boolean') {
+      state.value.shuffle = snap.shuffle;
+    }
+    if (snap.repeat === 'off' || snap.repeat === 'all' || snap.repeat === 'one') {
+      state.value.repeat = snap.repeat;
+    }
+    if (Array.isArray(snap.queueIds) && snap.queueIds.length) {
+      state.value.queue = [...snap.queueIds];
+      if (!baseQueue.value.length) {
+        baseQueue.value = [...snap.queueIds];
+      }
+    }
+
+    const matchedTrack = state.value.currentTrackId
+      ? (allTracks.value.find((t) => t.id === state.value.currentTrackId) ?? null)
+      : null;
+    audioEngine.syncFromNativeSession(matchedTrack);
+    syncWebMediaSession();
+  }
+
   if (!initialized) {
     initialized = true;
 
@@ -379,16 +414,22 @@ export function usePlayerStore(): PlayerStore {
         }
         state.value.isPlaying = event.isPlaying;
         state.value.currentTime = event.position;
+        const matchedTrack = event.trackId
+          ? (allTracks.value.find((t) => t.id === event.trackId) ?? null)
+          : currentTrack.value;
+        audioEngine.syncFromNativeSession(matchedTrack);
         syncWebMediaSession();
       },
       onMediaAction: (event) => {
         switch (event.action) {
           case 'play':
             state.value.isPlaying = true;
+            audioEngine.syncFromNativeSession(currentTrack.value);
             syncWebMediaSession();
             break;
           case 'pause':
             state.value.isPlaying = false;
+            audioEngine.syncFromNativeSession(currentTrack.value);
             syncWebMediaSession();
             break;
           case 'next':
@@ -411,6 +452,8 @@ export function usePlayerStore(): PlayerStore {
             state.value.currentTime = 0;
             state.value.currentTrackId = null;
             manualQueueIds.value = [];
+            playHistory.value = [];
+            audioEngine.clearNativeSession();
             mediaSessionService.clear();
             break;
         }
@@ -433,6 +476,13 @@ export function usePlayerStore(): PlayerStore {
       onStop: closePlayer,
       onSeek: seekTo,
     });
+
+    void syncWithNativeService();
+    void CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        void syncWithNativeService();
+      }
+    });
   }
 
   return {
@@ -452,5 +502,6 @@ export function usePlayerStore(): PlayerStore {
     closePlayer,
     toggleShuffle,
     cycleRepeat,
+    syncWithNativeService,
   };
 }

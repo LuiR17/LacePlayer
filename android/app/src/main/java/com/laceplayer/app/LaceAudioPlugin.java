@@ -87,6 +87,30 @@ public class LaceAudioPlugin extends Plugin implements LacePlaybackService.Servi
     }
 
     @PluginMethod
+    public void getPlaybackState(PluginCall call) {
+        LacePlaybackService.PlaybackSnapshot snap = LacePlaybackService.getCurrentSnapshot();
+        JSObject result = new JSObject();
+        if (snap == null || !snap.active) {
+            result.put("active", false);
+            call.resolve(result);
+            return;
+        }
+        result.put("active", true);
+        result.put("trackId", snap.trackId);
+        result.put("isPlaying", snap.isPlaying);
+        result.put("position", snap.position);
+        result.put("duration", snap.duration);
+        result.put("shuffle", snap.shuffle);
+        result.put("repeat", snap.repeat);
+        JSArray ids = new JSArray();
+        for (String id : snap.queueIds) {
+            ids.put(id);
+        }
+        result.put("queueIds", ids);
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void scanLibrary(PluginCall call) {
         String permissionAlias = getAudioPermissionAlias();
         if (getPermissionState(permissionAlias) != PermissionState.GRANTED) {

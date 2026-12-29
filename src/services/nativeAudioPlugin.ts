@@ -62,8 +62,20 @@ export interface NativeUpdateQueueOptions {
   repeat?: 'off' | 'all' | 'one';
 }
 
+export interface NativePlaybackSnapshot {
+  active: boolean;
+  trackId?: string;
+  isPlaying?: boolean;
+  position?: number;
+  duration?: number;
+  shuffle?: boolean;
+  repeat?: 'off' | 'all' | 'one';
+  queueIds?: string[];
+}
+
 export interface LaceAudioPluginInterface {
   scanLibrary(): Promise<NativeScanResponse>;
+  getPlaybackState(): Promise<NativePlaybackSnapshot>;
   pickFolder(): Promise<FolderPickResult>;
   pickImage(options: { trackId: string }): Promise<ImagePickResult>;
   readLocalLyrics(options: {

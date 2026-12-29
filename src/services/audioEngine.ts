@@ -2,6 +2,7 @@ import { isAndroidNative } from '@/services/LibraryScanner';
 import type {
   NativeMediaActionEvent,
   NativePlaybackErrorEvent,
+  NativePlaybackSnapshot,
   NativePlaybackStateEvent,
 } from '@/services/nativeAudioPlugin';
 import { LaceAudio } from '@/services/nativeAudioPlugin';
@@ -79,6 +80,32 @@ class AudioEngine {
     }, 1000);
   }
 
+  async getNativePlaybackState(): Promise<NativePlaybackSnapshot> {
+    if (!isAndroidNative()) {
+      return { active: false };
+    }
+    try {
+      return await LaceAudio.getPlaybackState();
+    } catch {
+      return { active: false };
+    }
+  }
+
+  syncFromNativeSession(track: Track | null): void {
+    if (!isAndroidNative()) return;
+    this.usingNative = true;
+    this.stopSimTimer();
+    if (track) {
+      this.currentTrack = track;
+    }
+  }
+
+  clearNativeSession(): void {
+    this.usingNative = false;
+    this.currentTrack = null;
+    this.stopSimTimer();
+  }
+
   async play(
     track: Track,
     queue: Track[],
@@ -151,14 +178,14 @@ class AudioEngine {
   }
 
   async resume(): Promise<void> {
-    if (!this.currentTrack) return;
     if (this.usingNative && isAndroidNative()) {
       await LaceAudio.resume();
-      if (!this.currentTrack.uri) {
+      if (this.currentTrack && !this.currentTrack.uri) {
         this.startSimTimer();
       }
       return;
     }
+    if (!this.currentTrack) return;
     if (this.currentTrack.uri && this.audioEl) {
       try {
         await this.audioEl.play();

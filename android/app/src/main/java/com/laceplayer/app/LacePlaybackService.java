@@ -84,10 +84,74 @@ public class LacePlaybackService extends Service {
         void onPlaybackError(String message);
     }
 
+    public static class PlaybackSnapshot {
+        public final boolean active;
+        public final String trackId;
+        public final boolean isPlaying;
+        public final double position;
+        public final double duration;
+        public final boolean shuffle;
+        public final String repeat;
+        public final ArrayList<String> queueIds;
+
+        public PlaybackSnapshot(
+                boolean active,
+                String trackId,
+                boolean isPlaying,
+                double position,
+                double duration,
+                boolean shuffle,
+                String repeat,
+                ArrayList<String> queueIds
+        ) {
+            this.active = active;
+            this.trackId = trackId;
+            this.isPlaying = isPlaying;
+            this.position = position;
+            this.duration = duration;
+            this.shuffle = shuffle;
+            this.repeat = repeat;
+            this.queueIds = queueIds;
+        }
+    }
+
     private static volatile ServiceEventListener eventListener;
+    private static volatile LacePlaybackService activeInstance;
 
     public static void setEventListener(@Nullable ServiceEventListener listener) {
         eventListener = listener;
+        LacePlaybackService instance = activeInstance;
+        if (listener != null && instance != null && instance.isSessionActive) {
+            instance.notifyListenerState();
+        }
+    }
+
+    @Nullable
+    public static PlaybackSnapshot getCurrentSnapshot() {
+        LacePlaybackService instance = activeInstance;
+        if (instance == null || !instance.isSessionActive) {
+            return null;
+        }
+        long posMs = instance.lastKnownPositionMs;
+        long durMs = instance.currentDurationMs;
+        if (instance.mediaPlayer != null && instance.isPrepared) {
+            try {
+                posMs = instance.mediaPlayer.getCurrentPosition();
+                durMs = Math.max(durMs, instance.mediaPlayer.getDuration());
+            } catch (IllegalStateException ignored) {
+                // Usar último valor conocido
+            }
+        }
+        return new PlaybackSnapshot(
+                true,
+                instance.currentTrackId,
+                instance.isPlaying,
+                posMs / 1000.0,
+                durMs / 1000.0,
+                instance.shuffleMode,
+                instance.repeatMode,
+                new ArrayList<>(instance.queueIds)
+        );
     }
 
     private MediaPlayer mediaPlayer;
@@ -176,6 +240,7 @@ public class LacePlaybackService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        activeInstance = this;
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         fallbackArtwork = createRetroFallbackArtwork();
@@ -864,6 +929,9 @@ public class LacePlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
         stopProgressLoop();
         releasePlayer();
         abandonAudioFocus();
